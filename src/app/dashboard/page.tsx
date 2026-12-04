@@ -13,6 +13,7 @@ import {
   ArrowUpRight,
   ChevronRight,
 } from 'lucide-react';
+import PromoBanner from '@/components/PromoBanner';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
@@ -119,6 +120,10 @@ export default function Dashboard() {
               Fund Wallet
             </Button>
           </Link>
+        </div>
+
+        <div className="mb-6">
+          <PromoBanner />
         </div>
 
         {/* Compact Wallet */}

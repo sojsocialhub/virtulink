@@ -13,6 +13,7 @@ import {
   Headphones,
   Sparkles,
 } from 'lucide-react';
+import PromoBanner from '@/components/PromoBanner';
 
 export default function Home() {
   const services = [
@@ -185,6 +186,10 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      <div className="mx-auto max-w-7xl px-5 pb-4 pt-10 sm:px-8 lg:px-10">
+        <PromoBanner />
+      </div>
 
       {/* Services */}
       <section className="bg-slate-50 py-20 sm:py-24">
