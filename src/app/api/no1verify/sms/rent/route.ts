@@ -88,6 +88,19 @@ export async function POST(request: Request) {
         deliveredAt: FieldValue.serverTimestamp(),
       });
 
+      // Also log to the main transactions collection so it shows in history
+      await db.collection('transactions').add({
+        userId,
+        userEmail: decoded.email || '',
+        type: 'virtual_number',
+        service: svc.name,
+        amount: price,
+        status: 'Completed',
+        date: new Date().toISOString(),
+        reference,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
       return NextResponse.json({
         status: true,
         orderId: reference,
