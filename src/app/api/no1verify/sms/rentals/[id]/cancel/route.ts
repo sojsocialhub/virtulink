@@ -12,7 +12,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = await params;
+    const { id } = await params; // This is the activationId (phone number id)
     const header = request.headers.get('authorization') || '';
     if (!header.startsWith('Bearer ')) return fail('Authentication required.', 401);
     
@@ -20,17 +20,24 @@ export async function POST(
     const userId = decoded.uid;
 
     const db = getAdminDb();
-    const orderRef = db.collection('no1verify_sms_rentals').doc(id);
-    const userRef = db.collection('users').doc(userId);
+    
+    // Find the order by activationId, NOT by doc.id
+    const snap = await db.collection('no1verify_sms_rentals')
+      .where('activationId', '==', id)
+      .where('userId', '==', userId)
+      .limit(1)
+      .get();
 
+    if (snap.empty) return fail('Order not found in database.', 404);
+    
+    const orderRef = snap.docs[0].ref;
+    const userRef = db.collection('users').doc(userId);
     let refundedPrice = 0;
 
     await db.runTransaction(async (tx) => {
       const o = await tx.get(orderRef);
       const u = await tx.get(userRef);
 
-      if (!o.exists) throw new Error('Order not found');
-      if (o.data()?.userId !== userId) throw new Error('Unauthorized');
       if (o.data()?.status === 'cancelled' || o.data()?.refunded) {
         throw new Error('Already cancelled or refunded');
       }
@@ -58,7 +65,7 @@ export async function POST(
         amount: refundedPrice,
         status: 'Completed',
         date: new Date().toISOString(),
-        reference: `refund_${id}`,
+        reference: `refund_${o.data()?.reference}`,
         createdAt: FieldValue.serverTimestamp(),
       });
     });
