@@ -147,6 +147,30 @@ export default function VirtualNumbersPage() {
     finally { setPolling(false); }
   }
 
+  async function handleCancel() {
+    if (!delivery || !user) return;
+    const confirmCancel = window.confirm("Are you sure you want to cancel and get a refund?");
+    if (!confirmCancel) return;
+
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/no1verify/sms/rentals/${delivery.activationId}/cancel`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (data.status) {
+        toast({ title: 'Cancelled', description: 'Your wallet has been refunded.' });
+        setDelivery(null);
+        setSms([]);
+      } else {
+        toast({ variant: 'destructive', title: 'Cancel failed', description: data.message });
+      }
+    } catch {
+      toast({ variant: 'destructive', title: 'Network error' });
+    }
+  }
+
   async function copyToClipboard(text: string) {
     try { await navigator.clipboard.writeText(text); toast({ title: 'Copied!' }); }
     catch { toast({ variant: 'destructive', title: 'Copy failed' }); }
@@ -238,7 +262,7 @@ export default function VirtualNumbersPage() {
                       <span className="flex items-center gap-2 text-orange-800 font-medium"><Clock className="h-4 w-4" /> Time remaining</span>
                       <span className="font-mono font-bold text-orange-800">{formatTime(timeLeft)}</span>
                     </div>
-                    <Button variant="destructive" className="w-full" disabled={timeLeft > 30}>
+                    <Button variant="destructive" className="w-full" disabled={timeLeft > 30} onClick={handleCancel}>
                       <XCircle className="h-4 w-4 mr-2" />
                       {timeLeft > 30 ? `Cancel available in ${formatTime(timeLeft - 30)}` : 'Cancel and refund'}
                     </Button>
