@@ -37,7 +37,7 @@ export default function VirtualNumbersPage() {
   const [delivery, setDelivery] = useState<Delivery | null>(null);
   const [sms, setSms] = useState<string[]>([]);
   const [polling, setPolling] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(120);
+  const [timeLeft, setTimeLeft] = useState(900);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
@@ -98,7 +98,7 @@ export default function VirtualNumbersPage() {
           }
         })
         .catch(() => {});
-    }, 5000);
+    }, 2000);
     return () => clearInterval(iv);
   }, [delivery, sms.length, timeLeft, toast]);
 
@@ -108,7 +108,7 @@ export default function VirtualNumbersPage() {
     setRenting(true);
     setDelivery(null);
     setSms([]);
-    setTimeLeft(120);
+    setTimeLeft(900);
     try {
       const token = await user.getIdToken();
       const reference = makeRef();
@@ -253,19 +253,16 @@ export default function VirtualNumbersPage() {
                     </div>
                     <div>
                       <p className="font-bold text-lg animate-pulse text-primary">Waiting for SMS...</p>
-                      <p className="text-xs text-muted-foreground">Checking automatically every 5 seconds</p>
+                      <p className="text-xs text-muted-foreground">Checking automatically every 2 seconds</p>
                     </div>
                     <Button onClick={handlePollSms} disabled={polling} variant="outline" className="mt-2">
                       {polling ? <><Loader2 className="animate-spin h-4 w-4 mr-2" /> Checking…</> : <><RefreshCw className="h-4 w-4 mr-2" /> Check for code</>}
                     </Button>
-                    <div className="bg-orange-50 border border-orange-200 rounded-lg p-3 text-sm flex items-center justify-between">
-                      <span className="flex items-center gap-2 text-orange-800 font-medium"><Clock className="h-4 w-4" /> Time remaining</span>
-                      <span className="font-mono font-bold text-orange-800">{formatTime(timeLeft)}</span>
+                    <div className="bg-orange-50 border border-orange-200 rounded-lg p-3 text-xs text-orange-800 flex items-start gap-2">
+                      <Info className="h-4 w-4 shrink-0 mt-0.5" />
+                      <span>Numbers cannot be cancelled once issued. If the code does not arrive within 15 minutes, contact support.</span>
                     </div>
-                    <Button variant="destructive" className="w-full" disabled={timeLeft > 30} onClick={handleCancel}>
-                      <XCircle className="h-4 w-4 mr-2" />
-                      {timeLeft > 30 ? `Cancel available in ${formatTime(timeLeft - 30)}` : 'Cancel and refund'}
-                    </Button>
+
                   </div>
                 ) : (
                   <div className="space-y-3">

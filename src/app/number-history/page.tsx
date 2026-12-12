@@ -92,7 +92,7 @@ export default function NumberHistoryPage() {
             // Calculate minutes since creation to see if cancel is allowed
             const createdAt = o.createdAt?.toDate?.() || new Date();
             const minutesOld = (Date.now() - createdAt.getTime()) / 60000;
-            const canCancel = isActive && minutesOld < 5 && !o.refunded; // Can cancel within 5 mins
+            const canCancel = false; // Cancellation is disabled once a number is issued.
 
             return (
               <Card key={o.id}>
