@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label';
 
 type Country = { id: string; name: string };
 type Service = { id: string; name: string; price: number };
-type Delivery = { activationId: string; phoneNumber: string; serviceName: string; price: number };
+type Delivery = { activationId: string; phoneNumber: string; serviceName: string; price: number; expiresAt: string };
 
 function makeRef(): string {
   const rand = Math.random().toString(36).slice(2, 10);
@@ -34,18 +34,18 @@ export default function VirtualNumbersPage() {
   const [loadingCountries, setLoadingCountries] = useState(true);
   const [loadingServices, setLoadingServices] = useState(false);
   const [renting, setRenting] = useState(false);
+  
   const [delivery, setDelivery] = useState<Delivery | null>(null);
-  const [sms, setSms] = useState<string[]>([]);
+  const [sms, setSms] = useState<string | null>(null);
   const [polling, setPolling] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(900);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const [timeLeft, setTimeLeft] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
 
   useEffect(() => {
     fetch('/api/no1verify/sms/countries', { cache: 'no-store' })
       .then((r) => r.json())
       .then((d) => {
         if (d.status && Array.isArray(d.countries)) setCountries(d.countries);
-        else toast({ variant: 'destructive', title: 'Unable to load countries' });
       })
       .catch(() => toast({ variant: 'destructive', title: 'Unable to load countries' }))
       .finally(() => setLoadingCountries(false));
@@ -61,10 +61,7 @@ export default function VirtualNumbersPage() {
       .then((r) => r.json())
       .then((d) => {
         if (cancelled) return;
-        if (d.status && Array.isArray(d.services)) {
-          setServices(d.services);
-          if (d.services.length === 0) toast({ title: 'No services for this country' });
-        }
+        if (d.status && Array.isArray(d.services)) setServices(d.services);
       })
       .catch(() => { if (!cancelled) toast({ variant: 'destructive', title: 'Unable to load services' }); })
       .finally(() => { if (!cancelled) setLoadingServices(false); });
@@ -79,36 +76,49 @@ export default function VirtualNumbersPage() {
 
   const selectedService = useMemo(() => services.find((s) => s.id === serviceId), [services, serviceId]);
 
+  // Timer logic based on real expiry date string
   useEffect(() => {
-    if (delivery && sms.length === 0 && timeLeft > 0) {
-      timerRef.current = setInterval(() => setTimeLeft((p) => p - 1), 1000);
-    }
-    return () => { if (timerRef.current) clearInterval(timerRef.current); };
-  }, [delivery, sms.length, timeLeft]);
+    if (!delivery?.expiresAt || sms) return;
+    
+    const updateTimer = () => {
+      const expiry = new Date(delivery.expiresAt).getTime();
+      if (isNaN(expiry)) return; // Fallback if date string is weird
+      
+      const now = new Date().getTime();
+      const diff = Math.max(0, Math.floor((expiry - now) / 1000));
+      setTimeLeft(diff);
+      if (diff === 0) clearInterval(interval);
+    };
 
+    updateTimer();
+    const interval = setInterval(updateTimer, 1000);
+    return () => clearInterval(interval);
+  }, [delivery, sms]);
+
+  // Polling for SMS
   useEffect(() => {
-    if (!delivery || sms.length > 0 || timeLeft <= 0) return;
+    if (!delivery || sms) return;
+    
     const iv = setInterval(() => {
       fetch(`/api/no1verify/sms/rentals/${delivery.activationId}`, { cache: 'no-store' })
         .then((r) => r.json())
         .then((data) => {
-          if (data.status && data.rental?.smsMessages?.length > 0) {
-            setSms(data.rental.smsMessages);
-            toast({ title: 'Code received!' });
+          if (data.status && data.rental?.smsCode) {
+            setSms(data.rental.smsCode);
+            toast({ title: 'Code received!', description: 'Your verification code has arrived.' });
           }
         })
         .catch(() => {});
     }, 2000);
     return () => clearInterval(iv);
-  }, [delivery, sms.length, timeLeft, toast]);
+  }, [delivery, sms, toast]);
 
   async function handleRent() {
     if (!user) { toast({ variant: 'destructive', title: 'Please sign in' }); return; }
     if (!countryId || !serviceId || !selectedService) { toast({ variant: 'destructive', title: 'Choose a country and service' }); return; }
     setRenting(true);
     setDelivery(null);
-    setSms([]);
-    setTimeLeft(900);
+    setSms(null);
     try {
       const token = await user.getIdToken();
       const reference = makeRef();
@@ -119,7 +129,17 @@ export default function VirtualNumbersPage() {
       });
       const data = await res.json();
       if (data.status && data.phoneNumber) {
-        setDelivery({ activationId: data.activationId, phoneNumber: data.phoneNumber, serviceName: data.serviceName, price: data.price });
+        // Instantly fetch details to get the expiry time
+        const statusRes = await fetch(`/api/no1verify/sms/rentals/${data.activationId}`);
+        const statusData = await statusRes.json();
+        
+        setDelivery({ 
+          activationId: data.activationId, 
+          phoneNumber: data.phoneNumber, 
+          serviceName: data.serviceName, 
+          price: data.price,
+          expiresAt: statusData?.rental?.expiresAt || ''
+        });
         toast({ title: 'Number rented!', description: `Use ${data.phoneNumber} to receive your code.` });
       } else {
         toast({ variant: 'destructive', title: 'Rental failed', description: data.message || 'Please try again.' });
@@ -131,27 +151,11 @@ export default function VirtualNumbersPage() {
     }
   }
 
-  async function handlePollSms() {
-    if (!delivery) return;
-    setPolling(true);
-    try {
-      const res = await fetch(`/api/no1verify/sms/rentals/${delivery.activationId}`, { cache: 'no-store' });
-      const data = await res.json();
-      if (data.status && data.rental) {
-        const msgs: string[] = data.rental.smsMessages || [];
-        setSms(msgs);
-        if (msgs.length === 0) toast({ title: 'No SMS yet' });
-        else toast({ title: `${msgs.length} SMS received` });
-      }
-    } catch { toast({ variant: 'destructive', title: 'Network error' }); }
-    finally { setPolling(false); }
-  }
-
   async function handleCancel() {
     if (!delivery || !user) return;
-    const confirmCancel = window.confirm("Are you sure you want to cancel and get a refund?");
-    if (!confirmCancel) return;
-
+    if (!window.confirm('Are you sure you want to cancel this number? This will refund your wallet.')) return;
+    
+    setCancelling(true);
     try {
       const token = await user.getIdToken();
       const res = await fetch(`/api/no1verify/sms/rentals/${delivery.activationId}/cancel`, {
@@ -162,12 +166,14 @@ export default function VirtualNumbersPage() {
       if (data.status) {
         toast({ title: 'Cancelled', description: 'Your wallet has been refunded.' });
         setDelivery(null);
-        setSms([]);
+        setSms(null);
       } else {
         toast({ variant: 'destructive', title: 'Cancel failed', description: data.message });
       }
     } catch {
       toast({ variant: 'destructive', title: 'Network error' });
+    } finally {
+      setCancelling(false);
     }
   }
 
@@ -243,7 +249,7 @@ export default function VirtualNumbersPage() {
                     </Button>
                   </div>
                 </div>
-                {sms.length === 0 ? (
+                {!sms ? (
                   <div className="text-center space-y-4 py-6">
                     <div className="relative mx-auto w-16 h-16 flex items-center justify-center">
                       <div className="absolute inset-0 bg-primary/20 rounded-full animate-ping" />
@@ -255,24 +261,25 @@ export default function VirtualNumbersPage() {
                       <p className="font-bold text-lg animate-pulse text-primary">Waiting for SMS...</p>
                       <p className="text-xs text-muted-foreground">Checking automatically every 2 seconds</p>
                     </div>
-                    <Button onClick={handlePollSms} disabled={polling} variant="outline" className="mt-2">
-                      {polling ? <><Loader2 className="animate-spin h-4 w-4 mr-2" /> Checking…</> : <><RefreshCw className="h-4 w-4 mr-2" /> Check for code</>}
-                    </Button>
-                    <div className="bg-orange-50 border border-orange-200 rounded-lg p-3 text-xs text-orange-800 flex items-start gap-2">
-                      <Info className="h-4 w-4 shrink-0 mt-0.5" />
-                      <span>Numbers cannot be cancelled once issued. If the code does not arrive within 15 minutes, contact support.</span>
+                    
+                    <div className="bg-orange-50 border border-orange-200 rounded-lg p-3 text-sm flex items-center justify-between">
+                      <span className="flex items-center gap-2 text-orange-800 font-medium"><Clock className="h-4 w-4" /> Time remaining</span>
+                      <span className="font-mono font-bold text-orange-800">{formatTime(timeLeft)}</span>
                     </div>
 
+                    <Button variant="destructive" className="w-full" onClick={handleCancel} disabled={cancelling}>
+                      {cancelling ? <><Loader2 className="animate-spin h-4 w-4 mr-2" /> Cancelling...</> : <><XCircle className="h-4 w-4 mr-2" /> Cancel Order & Refund</>}
+                    </Button>
                   </div>
                 ) : (
                   <div className="space-y-3">
                     <div className="flex items-center gap-2 text-green-600 font-bold bg-green-50 p-3 rounded-lg border border-green-200">
                       <CheckCircle2 className="h-5 w-5" /> Code Received Successfully
                     </div>
-                    {sms.map((m, i) => (
-                      <div key={i} className="rounded-md bg-muted p-4 text-sm font-mono break-words border">{m}</div>
-                    ))}
-                    <Button onClick={() => { setDelivery(null); setSms([]); }} className="w-full mt-4" variant="outline">
+                    <div className="rounded-md bg-muted p-4 text-xl text-center font-mono font-bold tracking-widest border">
+                      {sms}
+                    </div>
+                    <Button onClick={() => { setDelivery(null); setSms(null); }} className="w-full mt-4" variant="outline">
                       Rent another number
                     </Button>
                   </div>

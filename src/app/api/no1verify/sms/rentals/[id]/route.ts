@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
-import { findSmsRental } from '@/lib/no1verify-sms';
+import { getSingleSmsRental } from '@/lib/no1verify-sms';
 import { No1VerifyError } from '@/lib/no1verify';
 
 export const dynamic = 'force-dynamic';
@@ -10,53 +10,49 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { id } = await params;
-    if (!id || !/^[A-Za-z0-9_-]{1,40}$/.test(id)) {
-      return NextResponse.json({ status: false, message: 'Invalid rental id.' }, { status: 400 });
-    }
+    const { id } = await params; // This is the activationId (e.g. 1270350016)
+    if (!id) return NextResponse.json({ status: false, message: 'Invalid id.' }, { status: 400 });
 
-    // Fetch from supplier
-    let supplier: any = null;
-    try {
-      supplier = await findSmsRental(id);
-    } catch (e) {
-      if (!(e instanceof No1VerifyError)) throw e;
-      // Non-fatal — return last known from Firestore below
-    }
-
-    // Fetch last known from Firestore (by activationId)
     const db = getAdminDb();
-    const snap = await db
-      .collection('no1verify_sms_rentals')
+    // Look up the order in Firestore to get the supplierId (e.g. 536049)
+    const snap = await db.collection('no1verify_sms_rentals')
       .where('activationId', '==', id)
       .limit(1)
       .get();
-    const local = snap.empty ? null : snap.docs[0].data();
 
-    const smsMessages: string[] = Array.isArray(supplier?.sms)
-      ? supplier.sms.map((s: any) => (typeof s === 'string' ? s : String(s?.text ?? s?.message ?? '')))
-      : Array.isArray(supplier?.messages)
-      ? supplier.messages.map((s: any) => (typeof s === 'string' ? s : String(s?.text ?? s?.message ?? '')))
-      : [];
+    if (snap.empty) return NextResponse.json({ status: false, message: 'Order not found.' }, { status: 404 });
+    
+    const orderDoc = snap.docs[0];
+    const order = orderDoc.data();
+    const supplierId = order.supplierId;
 
-    const status = String(supplier?.status ?? local?.status ?? 'pending');
+    if (!supplierId) return NextResponse.json({ status: false, message: 'Supplier ID missing.' }, { status: 400 });
 
-    // Persist any new SMS we found
-    if (!snap.empty && smsMessages.length > 0) {
-      await snap.docs[0].ref.update({ status, smsMessages, lastPolledAt: new Date() }).catch(() => {});
-    } else if (!snap.empty && status !== local?.status) {
-      await snap.docs[0].ref.update({ status, lastPolledAt: new Date() }).catch(() => {});
+    // Fetch LIVE data from No1Verify
+    const supplier = await getSingleSmsRental(supplierId);
+    if (!supplier) throw new Error('Empty supplier response');
+
+    const smsCode = supplier.sms_code || '';
+    const status = supplier.status || 'waiting_code';
+    const expiresAt = supplier.expires_at || '';
+    const isRefunded = supplier.refunded === true;
+
+    // Update Firestore if status changed
+    if (order.status !== status) {
+      await orderDoc.ref.update({ status, lastPolledAt: new Date() });
     }
 
     return NextResponse.json({
       status: true,
       rental: {
         activationId: id,
-        phoneNumber: local?.phoneNumber ?? supplier?.phone_number ?? '',
-        serviceName: local?.serviceName ?? '',
+        phoneNumber: order.phoneNumber || supplier.phone_number || '',
+        serviceName: order.serviceName || '',
         rentalStatus: status,
-        smsMessages,
-        supplierRaw: supplier ?? null,
+        smsCode, // <-- The actual SMS text!
+        expiresAt,
+        refunded: isRefunded,
+        supplierRaw: supplier,
       },
     });
   } catch (error: any) {

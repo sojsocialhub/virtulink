@@ -159,3 +159,33 @@ export async function findSmsRental(activationId: string): Promise<any | null> {
     ) ?? null
   );
 }
+
+/** Fetch a single rental by its No1Verify numeric ID */
+export async function getSingleSmsRental(id: number | string): Promise<any> {
+  const data = await smsGet(`/sms/rentals/${id}`);
+  return data?.data ?? null;
+}
+
+/** Cancel a rental on No1Verify (will trigger refund on their end) */
+export async function cancelSmsRental(id: number | string): Promise<any> {
+  let response: Response;
+  try {
+    response = await fetch(getApiUrl() + `/sms/rentals/${id}/cancel`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', Authorization: `Bearer ${getApiKey()}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    throw new No1VerifyError('Unable to reach No1Verify to cancel.', 'ambiguous');
+  }
+  const text = await response.text();
+  let data: any;
+  try { data = JSON.parse(text); } catch {
+    throw new No1VerifyError(`Cancel result unknown (HTTP ${response.status}).`, 'ambiguous');
+  }
+  if (!response.ok || data?.success === false) {
+    throw new No1VerifyError(String(data?.message || 'Cancel rejected.'), 'confirmed', data?.code);
+  }
+  return data?.data ?? null;
+}

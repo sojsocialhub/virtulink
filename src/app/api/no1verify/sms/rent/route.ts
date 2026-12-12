@@ -80,7 +80,8 @@ export async function POST(request: Request) {
       await orderRef.update({
         status: 'active',
         activationId: act.activationId,
-        supplierActivationId: act.id,
+        supplierId: act.id, // The real numeric ID (e.g. 536049)
+        supplierActivationId: act.activationId,
         phoneNumber: act.phoneNumber,
         supplierChargeNaira: act.price,
         duplicate: isDuplicate(result),
