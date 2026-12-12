@@ -110,29 +110,20 @@ export async function POST(request: Request) {
         price,
       });
     } catch (error: any) {
-      if (error instanceof No1VerifyError && error.kind === 'confirmed') {
-        await db.runTransaction(async (tx) => {
-          const [u, o] = await Promise.all([tx.get(userRef), tx.get(orderRef)]);
-          if (!o.exists || o.data()?.status !== 'processing') return;
-          tx.update(userRef, { walletBalance: Number(u.data()?.walletBalance || 0) + price });
-          tx.update(orderRef, {
-            status: 'failed',
-            refunded: true,
-            failureReason: String(error.message).slice(0, 200),
-            failureCode: error.code || '',
-          });
+      // ALWAYS refund on any error to protect the customer.
+      await db.runTransaction(async (tx) => {
+        const [u, o] = await Promise.all([tx.get(userRef), tx.get(orderRef)]);
+        if (!o.exists || o.data()?.status !== 'processing') return;
+        tx.update(userRef, { walletBalance: Number(u.data()?.walletBalance || 0) + price });
+        tx.update(orderRef, {
+          status: 'failed',
+          refunded: true,
+          failureReason: String(error?.message || 'Unknown error').slice(0, 200),
+          failureCode: String(error?.code || ''),
         });
-        return fail('Your rental could not be completed and your wallet was refunded.', 502);
-      }
-      await orderRef.update({
-        status: 'review',
-        reviewReason: String(error?.message || 'Unknown result').slice(0, 200),
-        reviewAt: FieldValue.serverTimestamp(),
-      }).catch(() => {});
-      return NextResponse.json({
-        status: false,
-        message: 'Rental status is being verified. Please check your transactions shortly.',
-      }, { status: 202 });
+      }).catch((e) => console.error('Refund transaction failed:', e));
+
+      return fail('Your rental could not be completed and your wallet was refunded.', 502);
     }
   } catch (error: any) {
     if (error instanceof UserFacing) return fail(error.message);
