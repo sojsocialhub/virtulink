@@ -13,7 +13,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = await params; // activationId
+    const { id } = await params;
     const header = request.headers.get('authorization') || '';
     if (!header.startsWith('Bearer ')) return fail('Authentication required.', 401);
     
@@ -35,14 +35,12 @@ export async function POST(
     if (order.refunded) return fail('Already cancelled or refunded', 400);
     if (!order.supplierId) return fail('Supplier ID missing', 400);
 
-    // 1. Tell No1Verify to cancel and refund
     try {
       await cancelSmsRental(order.supplierId);
     } catch (e: any) {
       return fail('No1Verify failed to cancel: ' + e.message, 502);
     }
 
-    // 2. Refund the user on our end
     const userRef = db.collection('users').doc(userId);
     let refundedPrice = 0;
 

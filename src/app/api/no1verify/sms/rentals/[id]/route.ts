@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAdminDb } from '@/lib/firebase-admin';
 import { getSingleSmsRental } from '@/lib/no1verify-sms';
-import { No1VerifyError } from '@/lib/no1verify';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,11 +9,10 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { id } = await params; // This is the activationId (e.g. 1270350016)
+    const { id } = await params;
     if (!id) return NextResponse.json({ status: false, message: 'Invalid id.' }, { status: 400 });
 
     const db = getAdminDb();
-    // Look up the order in Firestore to get the supplierId (e.g. 536049)
     const snap = await db.collection('no1verify_sms_rentals')
       .where('activationId', '==', id)
       .limit(1)
@@ -28,7 +26,6 @@ export async function GET(
 
     if (!supplierId) return NextResponse.json({ status: false, message: 'Supplier ID missing.' }, { status: 400 });
 
-    // Fetch LIVE data from No1Verify
     const supplier = await getSingleSmsRental(supplierId);
     if (!supplier) throw new Error('Empty supplier response');
 
@@ -37,7 +34,6 @@ export async function GET(
     const expiresAt = supplier.expires_at || '';
     const isRefunded = supplier.refunded === true;
 
-    // Update Firestore if status changed
     if (order.status !== status) {
       await orderDoc.ref.update({ status, lastPolledAt: new Date() });
     }
@@ -49,7 +45,7 @@ export async function GET(
         phoneNumber: order.phoneNumber || supplier.phone_number || '',
         serviceName: order.serviceName || '',
         rentalStatus: status,
-        smsCode, // <-- The actual SMS text!
+        smsCode,
         expiresAt,
         refunded: isRefunded,
         supplierRaw: supplier,
@@ -57,9 +53,6 @@ export async function GET(
     });
   } catch (error: any) {
     console.error('SMS rental status error:', error);
-    return NextResponse.json(
-      { status: false, message: 'Unable to fetch rental status.' },
-      { status: 502 },
-    );
+    return NextResponse.json({ status: false, message: 'Unable to fetch rental status.' }, { status: 502 });
   }
 }
