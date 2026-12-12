@@ -92,6 +92,12 @@ export default function Dashboard() {
       href: '/purchase/number',
     },
     {
+      label: 'Number History',
+      icon: Phone,
+      iconClass: 'bg-teal-50 text-teal-600',
+      href: '/number-history',
+    },
+    {
       label: 'BOOST',
       icon: Rocket,
       iconClass: 'bg-pink-50 text-pink-600',
