@@ -1,9 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
-
-const SMM_API_URL = process.env.SMM_API_URL;
-const SMM_API_KEY = process.env.SMM_API_KEY;
+import { SmmsocError, smmsocAddOrder } from '@/lib/smmsoc';
 
 export async function POST(request: Request) {
   try {
@@ -13,16 +11,6 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { status: false, message: 'Authentication required.' },
         { status: 401 }
-      );
-    }
-
-    if (!SMM_API_URL || !SMM_API_KEY) {
-      return NextResponse.json(
-        {
-          status: false,
-          message: 'BOOST provider is not configured.'
-        },
-        { status: 503 }
       );
     }
 
@@ -115,7 +103,7 @@ export async function POST(request: Request) {
         {
           status: false,
           message:
-            'This BOOST service has not been connected to an SMM provider service yet.'
+            'This BOOST service has not been connected to an SMMSOC service yet.'
         },
         { status: 400 }
       );
@@ -149,44 +137,46 @@ export async function POST(request: Request) {
       );
     }
 
-    // Send order to SMM Provider.
-    const formData = new URLSearchParams({
-      key: SMM_API_KEY,
-      action: 'add',
-      service: String(providerServiceId),
-      link: String(targetLink).trim(),
-      quantity: String(requestedQuantity)
-    });
+    // Send order to SMMSOC.
+    let providerData: any;
 
-    // Only send comments when the customer entered them.
-    if (comments && String(comments).trim()) {
-      formData.append('comments', String(comments).trim());
+    try {
+      providerData = await smmsocAddOrder({
+        service: String(providerServiceId),
+        link: String(targetLink).trim(),
+        quantity: requestedQuantity
+      });
+    } catch (error) {
+      if (error instanceof SmmsocError) {
+        console.error('SMMSOC order failed:', error.message);
+
+        return NextResponse.json(
+          {
+            status: false,
+            message:
+              error.kind === 'ambiguous'
+                ? 'SMMSOC order result is unknown. Your wallet was not charged. Please check the order status before retrying.'
+                : error.message
+          },
+          { status: error.kind === 'ambiguous' ? 503 : 400 }
+        );
+      }
+
+      throw error;
     }
 
-    const providerResponse = await fetch(SMM_API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded'
-      },
-      body: formData.toString(),
-      cache: 'no-store'
-    });
-
-    const providerData = await providerResponse.json().catch(() => ({}));
-
     if (
-      !providerResponse.ok ||
-      providerData.error ||
+      !providerData ||
+      typeof providerData !== 'object' ||
+      !('order' in providerData) ||
       !providerData.order
     ) {
-      console.error('SMM Provider order failed:', providerData);
+      console.error('SMMSOC returned an invalid order response:', providerData);
 
       return NextResponse.json(
         {
           status: false,
-          message:
-            providerData.error ||
-            'BOOST provider could not accept this order.'
+          message: 'SMMSOC could not confirm the order.'
         },
         { status: 400 }
       );

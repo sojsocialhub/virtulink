@@ -1,0 +1,33 @@
+import { NextResponse } from 'next/server';
+import { getAdminAuth, getAdminDb } from '@/lib/firebase-admin';
+
+export const dynamic = 'force-dynamic';
+
+async function requireAdmin(request: Request) {
+  const header = request.headers.get('authorization') || '';
+  if (!header.startsWith('Bearer ')) return null;
+  const decoded = await getAdminAuth().verifyIdToken(header.substring(7));
+  const snap = await getAdminDb().collection('users').doc(decoded.uid).get();
+  return snap.exists && snap.data()?.role === 'admin' ? decoded.uid : null;
+}
+
+export async function GET(request: Request) {
+  try {
+    if (!(await requireAdmin(request))) {
+      return NextResponse.json({ status: false, message: 'Admin access required.' }, { status: 403 });
+    }
+    const snap = await getAdminDb().collection('no1verify_orders').where('status', 'in', ['processing', 'review']).get();
+    const orders = snap.docs.map((d) => {
+      const o: any = d.data();
+      return {
+        id: d.id, userEmail: String(o.userEmail || ''), title: String(o.title || ''), price: Number(o.price || 0),
+        status: String(o.status || ''), reason: String(o.reviewReason || ''),
+        created: o.createdAt?.toMillis ? o.createdAt.toMillis() : 0,
+      };
+    }).sort((a, b) => b.created - a.created);
+    return NextResponse.json({ status: true, orders });
+  } catch (error) {
+    console.error('No1Verify admin orders error:', error);
+    return NextResponse.json({ status: false, message: 'Unable to load orders.' }, { status: 500 });
+  }
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   collection,
   addDoc,
@@ -58,6 +58,8 @@ export default function BoostPage() {
   const { toast } = useToast();
 
   const [saving, setSaving] = useState(false);
+  const [smmsocServices, setSmmsocServices] = useState<any[]>([]);
+  const [loadingSmmsoc, setLoadingSmmsoc] = useState(false);
 
   const [form, setForm] = useState({
     platform: "",
@@ -88,6 +90,116 @@ export default function BoostPage() {
   const { data: services, loading } = useCollection(servicesQuery);
 
   const isAdmin = userData?.role === "admin";
+
+  const loadSmmsocServices = async () => {
+    if (!user || !isAdmin) return;
+
+    setLoadingSmmsoc(true);
+
+    try {
+      const idToken = await user.getIdToken();
+
+      const response = await fetch("/api/boost/smmsoc-services", {
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+        cache: "no-store",
+      });
+
+      const result = await response.json();
+
+      if (!response.ok || result.status !== true) {
+        throw new Error(
+          result.message || "Unable to load SMMSOC services."
+        );
+      }
+
+      setSmmsocServices(
+        Array.isArray(result.services) ? result.services : []
+      );
+
+      toast({
+        title: "SMMSOC Services Loaded",
+        description: `${Array.isArray(result.services) ? result.services.length : 0} services loaded from SMMSOC.`,
+      });
+    } catch (error: any) {
+      toast({
+        variant: "destructive",
+        title: "SMMSOC Error",
+        description:
+          error?.message || "Unable to load SMMSOC services.",
+      });
+    } finally {
+      setLoadingSmmsoc(false);
+    }
+  };
+
+  const importSmmsocService = (service: any) => {
+    const providerServiceId = String(service?.service ?? "").trim();
+    const name = String(service?.name ?? "").trim();
+    const category = String(service?.category ?? "").trim();
+    const rate = Number(service?.rate);
+    const min = Number(service?.min);
+    const max = Number(service?.max);
+
+    if (!providerServiceId || !name) {
+      toast({
+        variant: "destructive",
+        title: "Invalid SMMSOC service",
+        description: "The service is missing its ID or name.",
+      });
+      return;
+    }
+
+    if (
+      !Number.isFinite(rate) ||
+      !Number.isFinite(min) ||
+      !Number.isFinite(max) ||
+      min < 1 ||
+      max < min
+    ) {
+      toast({
+        variant: "destructive",
+        title: "Invalid SMMSOC service",
+        description: "The service has invalid rate or quantity limits.",
+      });
+      return;
+    }
+
+    const lower = `${name} ${category}`.toLowerCase();
+
+    const platform = lower.includes("instagram")
+      ? "Instagram"
+      : lower.includes("tiktok") || lower.includes("tik tok")
+      ? "TikTok"
+      : lower.includes("facebook")
+      ? "Facebook"
+      : lower.includes("youtube")
+      ? "YouTube"
+      : lower.includes("twitter") || lower.includes(" x ")
+      ? "X"
+      : "";
+
+    setForm({
+      platform,
+      service: name,
+      quantity: String(min),
+      costPrice: String(rate),
+      sellingPrice: "",
+      deliveryTime: "Provider delivery",
+      providerServiceId,
+    });
+
+    toast({
+      title: "SMMSOC Service Loaded",
+      description: `Service ${providerServiceId} loaded into the form. Set your selling price before saving.`,
+    });
+
+    document.getElementById("add-custom-service")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  };
 
   const addService = async (
     serviceData: {
@@ -277,6 +389,54 @@ export default function BoostPage() {
 
       <Card>
         <CardHeader>
+          <CardTitle>SMMSOC Services</CardTitle>
+        </CardHeader>
+
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Load the live SMMSOC catalog and import a service into the form.
+          </p>
+
+          <Button
+            type="button"
+            onClick={loadSmmsocServices}
+            disabled={loadingSmmsoc}
+          >
+            {loadingSmmsoc ? "Loading SMMSOC..." : "Load SMMSOC Services"}
+          </Button>
+
+          {smmsocServices.length > 0 && (
+            <div className="space-y-2 max-h-[500px] overflow-y-auto">
+              {smmsocServices.map((service: any, index: number) => (
+                <div
+                  key={`${service?.service ?? "service"}-${index}`}
+                  className="border rounded-lg p-3 flex flex-col md:flex-row md:items-center md:justify-between gap-3"
+                >
+                  <div>
+                    <p className="font-bold">
+                      {service?.service} — {service?.name}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {service?.category || "SMMSOC"} • Rate: {service?.rate} • Min: {service?.min} • Max: {service?.max}
+                    </p>
+                  </div>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => importSmmsocService(service)}
+                  >
+                    Import
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card id="add-custom-service">
+        <CardHeader>
           <CardTitle>Add Custom Service</CardTitle>
         </CardHeader>
 
@@ -339,7 +499,7 @@ export default function BoostPage() {
                 }
               />
               <p className="text-xs text-muted-foreground mt-1">
-                Enter the service ID from your SMM provider.
+                Enter the service ID from SMMSOC.
               </p>
             </div>
 
