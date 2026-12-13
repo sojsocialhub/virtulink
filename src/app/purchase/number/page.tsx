@@ -55,13 +55,13 @@ export default function VirtualNumbersPage() {
     setLoadingServices(true);
     setServices([]);
     setServiceId('');
-    fetch(`/api/no1verify/sms/services?country=${countryId}`, { cache: 'no-store' })
+    fetch(`/api/no1verify/sms/services?country=${countryId}&route=${server}`, { cache: 'no-store' })
       .then((r) => r.json())
       .then((d) => { if (!cancelled && d.status && Array.isArray(d.services)) setServices(d.services); })
       .catch(() => {})
       .finally(() => { if (!cancelled) setLoadingServices(false); });
     return () => { cancelled = true; };
-  }, [countryId]);
+  }, [countryId, server]);
 
   const filteredCountries = useMemo(() => {
     const q = search.trim().toLowerCase();
