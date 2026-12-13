@@ -32,8 +32,7 @@ export default function VirtualNumbersPage() {
   const [serviceId, setServiceId] = useState('');
   const [search, setSearch] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
-  const [server, setServer] = useState('route_1');
-  const [loadingCountries, setLoadingCountries] = useState(true);
+    const [loadingCountries, setLoadingCountries] = useState(true);
   const [loadingServices, setLoadingServices] = useState(false);
   const [renting, setRenting] = useState(false);
   const [delivery, setDelivery] = useState<Delivery | null>(null);
@@ -55,13 +54,13 @@ export default function VirtualNumbersPage() {
     setLoadingServices(true);
     setServices([]);
     setServiceId('');
-    fetch(`/api/no1verify/sms/services?country=${countryId}&route=${server}`, { cache: 'no-store' })
+    fetch(`/api/no1verify/sms/services?country=${countryId}`, { cache: 'no-store' })
       .then((r) => r.json())
       .then((d) => { if (!cancelled && d.status && Array.isArray(d.services)) setServices(d.services); })
       .catch(() => {})
       .finally(() => { if (!cancelled) setLoadingServices(false); });
     return () => { cancelled = true; };
-  }, [countryId, server]);
+  }, [countryId]);
 
   const filteredCountries = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -193,12 +192,7 @@ export default function VirtualNumbersPage() {
             </div>
             <div>
               <Label>Server</Label>
-              <select className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm mb-3" value={server} onChange={(e) => setServer(e.target.value)}>
-                <option value="route_1">Server 1 - International</option>
-                <option value="route_2">Server 2 - USA only (Recommended)</option>
-                <option value="route_3">Server 3</option>
-                <option value="route_4">Server 4 - International</option>
-              </select>
+              
               
               <Label>Service</Label>
               <Input className="mb-2 mt-1" placeholder="Search services…" value={serviceSearch} onChange={(e) => setServiceSearch(e.target.value)} disabled={!countryId} />

@@ -6,7 +6,7 @@ import { No1VerifyError } from '@/lib/no1verify';
 
 export const dynamic = 'force-dynamic';
 
-const CACHE_TTL_MS = 2 * 60 * 1000;
+const CACHE_TTL_MS = 0;
 const memCache = new Map<string, { at: number; data: any[] }>();
 
 export async function GET(request: Request) {
