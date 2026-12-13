@@ -13,11 +13,12 @@ export default function NumberHistoryPage() {
   const db = useFirestore();
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!db || !user) return;
     
-    // Query without orderBy to avoid index requirement
+    // Removed orderBy to bypass the index requirement
     const q = query(
       collection(db, 'no1verify_sms_rentals'),
       where('userId', '==', user.uid)
@@ -26,7 +27,7 @@ export default function NumberHistoryPage() {
     const unsubscribe = onSnapshot(q, (snap) => {
       const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
       
-      // Sort in memory (newest first)
+      // Sort in JS (newest first)
       items.sort((a: any, b: any) => {
         const dateA = a.createdAt?.toDate?.()?.getTime() || 0;
         const dateB = b.createdAt?.toDate?.()?.getTime() || 0;
@@ -35,8 +36,9 @@ export default function NumberHistoryPage() {
 
       setOrders(items);
       setLoading(false);
-    }, (error) => {
-      console.error(error);
+    }, (err) => {
+      console.error(err);
+      setError(err.message);
       setLoading(false);
     });
 
@@ -53,8 +55,10 @@ export default function NumberHistoryPage() {
         <h1 className="text-3xl font-bold flex items-center gap-2">
           <Hash className="h-8 w-8 text-primary" /> Number History
         </h1>
-        <p className="text-muted-foreground">All your purchased virtual numbers and their status.</p>
+        <p className="text-muted-foreground">All your purchased virtual numbers.</p>
       </header>
+
+      {error && <div className="bg-red-100 text-red-700 p-4 rounded mb-4">{error}</div>}
 
       {loading ? (
         <div className="flex justify-center p-20"><Loader2 className="animate-spin h-10 w-10 text-primary" /></div>
@@ -72,9 +76,8 @@ export default function NumberHistoryPage() {
           {orders.map((o) => {
             const isActive = o.status === 'active' || o.status === 'waiting_code';
             const isCancelled = o.status === 'cancelled' || o.status === 'failed';
-            const isCompleted = o.status === 'completed' || o.status === 'code_received' || o.smsCode;
+            const isCompleted = o.smsCode || o.status === 'completed' || o.status === 'code_received';
             
-            // Date formatting
             const createdAt = o.createdAt?.toDate?.() || new Date();
             
             return (
