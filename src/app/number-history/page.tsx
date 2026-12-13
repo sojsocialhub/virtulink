@@ -2,32 +2,37 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ChevronLeft, Hash, Loader2, Smartphone, Clock, CheckCircle2, XCircle } from 'lucide-react';
+import { ChevronLeft, Hash, Loader2, Smartphone, Clock } from 'lucide-react';
 import { useUser, useFirestore } from '@/firebase';
-import { collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { useToast } from '@/hooks/use-toast';
 
 export default function NumberHistoryPage() {
   const { user } = useUser();
   const db = useFirestore();
-  const { toast } = useToast();
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!db || !user) return;
     
-    // Listen to only virtual number rentals
+    // Query without orderBy to avoid index requirement
     const q = query(
       collection(db, 'no1verify_sms_rentals'),
-      where('userId', '==', user.uid),
-      orderBy('createdAt', 'desc')
+      where('userId', '==', user.uid)
     );
 
     const unsubscribe = onSnapshot(q, (snap) => {
       const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      
+      // Sort in memory (newest first)
+      items.sort((a: any, b: any) => {
+        const dateA = a.createdAt?.toDate?.()?.getTime() || 0;
+        const dateB = b.createdAt?.toDate?.()?.getTime() || 0;
+        return dateB - dateA;
+      });
+
       setOrders(items);
       setLoading(false);
     }, (error) => {
@@ -37,27 +42,6 @@ export default function NumberHistoryPage() {
 
     return () => unsubscribe();
   }, [db, user]);
-
-  async function handleCancel(order: any) {
-    if (!user) return;
-    if (!window.confirm('Cancel this number and get a refund?')) return;
-
-    try {
-      const token = await user.getIdToken();
-      const res = await fetch(`/api/no1verify/sms/rentals/${order.activationId}/cancel`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (data.status) {
-        toast({ title: 'Refunded successfully!' });
-      } else {
-        toast({ variant: 'destructive', title: 'Cancel failed', description: data.message });
-      }
-    } catch {
-      toast({ variant: 'destructive', title: 'Network error' });
-    }
-  }
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-3xl">
@@ -86,19 +70,18 @@ export default function NumberHistoryPage() {
       ) : (
         <div className="space-y-4">
           {orders.map((o) => {
-            const isActive = o.status === 'active' || o.status === 'processing';
-            const isFailed = o.status === 'cancelled' || o.status === 'failed';
+            const isActive = o.status === 'active' || o.status === 'waiting_code';
+            const isCancelled = o.status === 'cancelled' || o.status === 'failed';
+            const isCompleted = o.status === 'completed' || o.status === 'code_received' || o.smsCode;
             
-            // Calculate minutes since creation to see if cancel is allowed
+            // Date formatting
             const createdAt = o.createdAt?.toDate?.() || new Date();
-            const minutesOld = (Date.now() - createdAt.getTime()) / 60000;
-            const canCancel = false; // Cancellation is disabled once a number is issued.
-
+            
             return (
               <Card key={o.id}>
-                <CardContent className="p-4 flex items-center justify-between">
+                <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-4">
-                    <div className={`p-3 rounded-full ${isActive ? 'bg-primary/10 text-primary' : isFailed ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-600'}`}>
+                    <div className={`p-3 rounded-full ${isCompleted ? 'bg-green-100 text-green-600' : isCancelled ? 'bg-red-100 text-red-600' : 'bg-primary/10 text-primary'}`}>
                       <Smartphone className="h-6 w-6" />
                     </div>
                     <div>
@@ -110,20 +93,12 @@ export default function NumberHistoryPage() {
                     </div>
                   </div>
                   
-                  <div className="flex flex-col items-end gap-2">
-                    <Badge variant={isActive ? 'default' : isFailed ? 'destructive' : 'secondary'}>
-                      {o.status.toUpperCase()}
+                  <div className="flex flex-col sm:items-end gap-2 text-left sm:text-right">
+                    <Badge variant={isCompleted ? 'default' : isCancelled ? 'destructive' : 'secondary'} className={isCompleted ? 'bg-green-600' : ''}>
+                      {isCompleted ? 'COMPLETED' : o.status.toUpperCase()}
                     </Badge>
+                    {o.price && <span className="text-sm font-medium">₦{o.price}</span>}
                     {o.refunded && <span className="text-xs text-green-600 font-bold">Refunded</span>}
-                    
-                    {canCancel && (
-                      <button 
-                        onClick={() => handleCancel(o)}
-                        className="text-xs text-red-600 hover:underline font-medium"
-                      >
-                        Cancel & Refund
-                      </button>
-                    )}
                   </div>
                 </CardContent>
               </Card>

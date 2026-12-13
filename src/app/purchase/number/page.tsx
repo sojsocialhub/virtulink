@@ -31,6 +31,8 @@ export default function VirtualNumbersPage() {
   const [countryId, setCountryId] = useState('');
   const [serviceId, setServiceId] = useState('');
   const [search, setSearch] = useState('');
+  const [serviceSearch, setServiceSearch] = useState('');
+  const [server, setServer] = useState('route_1');
   const [loadingCountries, setLoadingCountries] = useState(true);
   const [loadingServices, setLoadingServices] = useState(false);
   const [renting, setRenting] = useState(false);
@@ -66,6 +68,12 @@ export default function VirtualNumbersPage() {
     if (!q) return countries;
     return countries.filter((c) => c.name.toLowerCase().includes(q));
   }, [countries, search]);
+
+  const filteredServices = useMemo(() => {
+    const q = serviceSearch.trim().toLowerCase();
+    if (!q) return services;
+    return services.filter((s) => s.name.toLowerCase().includes(q));
+  }, [services, serviceSearch]);
 
   const selectedService = useMemo(() => services.find((s) => s.id === serviceId), [services, serviceId]);
 
@@ -184,10 +192,19 @@ export default function VirtualNumbersPage() {
               </select>
             </div>
             <div>
+              <Label>Server</Label>
+              <select className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm mb-3" value={server} onChange={(e) => setServer(e.target.value)}>
+                <option value="route_1">Server 1 - International</option>
+                <option value="route_2">Server 2 - USA only (Recommended)</option>
+                <option value="route_3">Server 3</option>
+                <option value="route_4">Server 4 - International</option>
+              </select>
+              
               <Label>Service</Label>
-              <select className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm mt-1" value={serviceId} onChange={(e) => setServiceId(e.target.value)} disabled={!countryId || loadingServices || services.length === 0}>
-                <option value="">{!countryId ? 'Pick country first' : loadingServices ? 'Loading…' : services.length === 0 ? 'No services' : 'Select service'}</option>
-                {services.map((s) => <option key={s.id} value={s.id}>{s.name} — ₦{s.price.toLocaleString()}</option>)}
+              <Input className="mb-2 mt-1" placeholder="Search services…" value={serviceSearch} onChange={(e) => setServiceSearch(e.target.value)} disabled={!countryId} />
+              <select className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={serviceId} onChange={(e) => setServiceId(e.target.value)} disabled={!countryId || loadingServices || filteredServices.length === 0}>
+                <option value="">{!countryId ? 'Pick country first' : loadingServices ? 'Loading…' : filteredServices.length === 0 ? 'No matching services' : 'Select service'}</option>
+                {filteredServices.map((s) => <option key={s.id} value={s.id}>{s.name} — ₦{s.price.toLocaleString()}</option>)}
               </select>
             </div>
             {selectedService && (
