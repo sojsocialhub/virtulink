@@ -13,8 +13,7 @@ import {
   PackagePlus,
   ArrowRight,
   Banknote,
-  History
-} from 'lucide-react';
+  History, Percent } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -182,6 +181,7 @@ export default function AdminDashboard() {
            </Link>
            <Link href="/admin/social-inventory"><Button variant="outline" className="w-full h-24 flex flex-col gap-2 font-black text-xs border-primary/20 bg-primary/5"><ShoppingBag className="h-6 w-6 text-primary" /> Social Log Inventory</Button></Link>
            <Link href="/admin/no1verify"><Button variant="outline" className="w-full h-24 flex flex-col gap-2 font-black text-xs border-primary/20 bg-primary/5"><ShoppingBag className="h-6 w-6 text-primary" /> Verified Logs Pricing</Button></Link>
+           <Link href="/admin/sms-pricing"><Button variant="outline" className="w-full h-24 flex flex-col gap-2 font-black text-xs border-primary/20 bg-primary/5"><Percent className="h-6 w-6 text-primary" /> SMS Pricing</Button></Link>
            <Link href="/admin/boost"><Button variant="outline" className="w-full h-24 flex flex-col gap-2 font-black text-xs border-primary/20 bg-primary/5">🚀 BOOST Management</Button></Link>
            <Link href="/admin/boost/orders"><Button variant="outline" className="w-full h-24 flex flex-col gap-2 font-black text-xs border-primary/20 bg-primary/5">📦 BOOST Orders</Button></Link>
            <Button variant="outline" className="w-full h-24 flex flex-col gap-2 font-black text-xs opacity-50"><UsersIcon className="h-6 w-6" /> Customers</Button>

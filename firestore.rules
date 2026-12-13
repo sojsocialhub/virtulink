@@ -82,5 +82,24 @@ service cloud.firestore {
       allow create: if false;
       allow update, delete: if isAdmin();
     }
+
+    // No1Verify SMS Rentals (customer history)
+    match /no1verify_sms_rentals/{docId} {
+      allow read: if isAuthenticated() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false; // server-side only via Admin SDK
+    }
+
+    // No1Verify Settings (pricing / markup / overrides)
+    match /no1verify_settings/{docId} {
+      allow read: if true; // prices are public on the storefront
+      allow write: if isAdmin();
+    }
+
+    // No1Verify Cache (countries/services)
+    match /no1verify_sms_cache/{docId} {
+      allow read: if true;
+      allow write: if false; // server-side only
+    }
+
   }
 }
