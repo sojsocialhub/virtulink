@@ -18,7 +18,12 @@ export default function SmsPricingAdminPage() {
   const [services, setServices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  const filteredServices = services.filter(s => 
+    s.name.toLowerCase().includes(search.toLowerCase())
+  );
   const [countryId, setCountryId] = useState('187'); // US default
+  const [search, setSearch] = useState('');
 
   // Fetch settings and services
   useEffect(() => {
@@ -95,18 +100,34 @@ export default function SmsPricingAdminPage() {
         <CardHeader>
           <CardTitle>Override Service Prices</CardTitle>
           <CardDescription>Set exact prices for specific services (e.g., WhatsApp US).</CardDescription>
-          <div className="mt-4 flex gap-2">
+          <div className="mt-4 flex flex-col sm:flex-row gap-2">
             <select className="border p-2 rounded" value={countryId} onChange={e => setCountryId(e.target.value)}>
                <option value="187">United States</option>
                <option value="16">United Kingdom</option>
                <option value="1">Ukraine</option>
+               <option value="2">Kazakhstan</option>
+               <option value="4">Philippines</option>
+               <option value="6">Indonesia</option>
+               <option value="8">Kenya</option>
+               <option value="19">Nigeria</option>
+               <option value="22">India</option>
+               <option value="31">South Africa</option>
+               <option value="43">Germany</option>
+               <option value="54">Mexico</option>
+               <option value="73">Brazil</option>
             </select>
+            <Input 
+              placeholder="Search services..." 
+              value={search} 
+              onChange={e => setSearch(e.target.value)} 
+              className="flex-1"
+            />
           </div>
         </CardHeader>
         <CardContent>
           {loading ? <Loader2 className="animate-spin mx-auto" /> : (
             <div className="space-y-4 max-h-[600px] overflow-y-auto pr-2">
-              {services.map(s => (
+              {filteredServices.map(s => (
                 <div key={s.id} className="flex items-center gap-4 p-3 border rounded-lg bg-card">
                   <div className="flex-1">
                     <p className="font-bold">{s.name}</p>
