@@ -19,9 +19,7 @@ export default function SmsPricingAdminPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const filteredServices = services.filter(s => 
-    s.name.toLowerCase().includes(search.toLowerCase())
-  );
+
   const [countryId, setCountryId] = useState('187'); // US default
   const [search, setSearch] = useState('');
 
@@ -43,6 +41,10 @@ export default function SmsPricingAdminPage() {
       })
       .catch(() => setLoading(false));
   }, [db, countryId]);
+
+  const filteredServices = (services || []).filter(s => 
+    s?.name?.toLowerCase().includes(search.toLowerCase())
+  );
 
   async function saveMarkup() {
     if (!db) return;
