@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { doc, collection, query, updateDoc, where } from "firebase/firestore";
 import {
   useFirestore,
@@ -18,6 +19,7 @@ export default function BoostOrdersPage() {
   const db = useFirestore();
   const { user } = useUser();
   const { toast } = useToast();
+  const [syncing, setSyncing] = useState(false);
 
   const userDocRef = useMemoFirebase(
     () => (db && user ? doc(db, "users", user.uid) : null),
@@ -47,6 +49,49 @@ export default function BoostOrdersPage() {
 
   const { data: boostTransactions } =
     useCollection(transactionsQuery);
+
+  const syncOrders = async (showToast = true) => {
+    if (syncing) return;
+    setSyncing(true);
+
+    try {
+      const response = await fetch("/api/boost/sync", {
+        method: "GET",
+        cache: "no-store"
+      });
+      const result = await response.json();
+
+      if (!response.ok || !result.status) {
+        throw new Error(result.message || "Unable to sync BOOST orders.");
+      }
+
+      if (showToast) {
+        toast({
+          title: "SMMSOC Sync Complete",
+          description: `Checked ${result.checked || 0}, updated ${result.updated || 0}, refunded ${result.refundedCount || 0} (₦${Number(result.refundedTotal || 0).toLocaleString()})`
+        });
+      }
+    } catch (error: any) {
+      if (showToast) {
+        toast({
+          variant: "destructive",
+          title: "Sync Failed",
+          description: error.message || "Unable to sync with SMMSOC."
+        });
+      }
+    }
+
+    setSyncing(false);
+  };
+
+  useEffect(() => {
+    if (!db || !isAdmin) return;
+    syncOrders(false);
+    const timer = setInterval(() => {
+      syncOrders(false);
+    }, 60000);
+    return () => clearInterval(timer);
+  }, [db, isAdmin]);
 
   const updateStatus = async (
     orderId: string,
@@ -116,11 +161,20 @@ export default function BoostOrdersPage() {
           </h1>
         </div>
 
-        <Link href="/admin/boost">
-          <Button variant="outline">
-            ← BOOST Services
+        <div className="flex flex-wrap gap-2">
+          <Button
+            onClick={() => syncOrders(true)}
+            disabled={syncing}
+          >
+            {syncing ? "Syncing..." : "Sync SMMSOC Status Now"}
           </Button>
-        </Link>
+
+          <Link href="/admin/boost">
+            <Button variant="outline">
+              ← BOOST Services
+            </Button>
+          </Link>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -153,13 +207,13 @@ export default function BoostOrdersPage() {
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground">
-              Processing
+              Processing / In Progress
             </p>
             <p className="text-2xl font-black">
-              {orders?.filter(
-                (order: any) =>
-                  String(order.status).toLowerCase() === "processing"
-              ).length || 0}
+              {orders?.filter((order: any) => {
+                const s = String(order.status).toLowerCase();
+                return s === "processing" || s === "in progress" || s === "in_progress";
+              }).length || 0}
             </p>
           </CardContent>
         </Card>
@@ -293,6 +347,12 @@ export default function BoostOrdersPage() {
                 </div>
               )}
 
+              {order.refunded === true && (
+                <div className="rounded-md bg-green-50 p-3 text-sm text-green-800 border border-green-200">
+                  Refunded to customer wallet: <b>₦{Number(order.refundAmount || 0).toLocaleString()}</b>
+                </div>
+              )}
+
               <div className="flex flex-wrap gap-2 pt-2">
 
                 <Button
@@ -325,6 +385,34 @@ export default function BoostOrdersPage() {
 
                 <Button
                   size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    updateStatus(
+                      order.id,
+                      "In Progress",
+                      matchingTransaction?.id
+                    )
+                  }
+                >
+                  In Progress
+                </Button>
+
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    updateStatus(
+                      order.id,
+                      "Partial",
+                      matchingTransaction?.id
+                    )
+                  }
+                >
+                  Partial
+                </Button>
+
+                <Button
+                  size="sm"
                   onClick={() =>
                     updateStatus(
                       order.id,
@@ -342,12 +430,12 @@ export default function BoostOrdersPage() {
                   onClick={() =>
                     updateStatus(
                       order.id,
-                      "Failed",
+                      "Cancelled",
                       matchingTransaction?.id
                     )
                   }
                 >
-                  Failed
+                  Cancelled
                 </Button>
 
               </div>
