@@ -8,8 +8,8 @@ import { FirebaseClientProvider } from '@/firebase';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://virtulink.vercel.app'),
-  title: 'S.O.J VTU Hub | Instant Airtime, Data & Social Logs',
-  description: 'The most reliable platform for airtime, data, social logs, and virtual numbers in Nigeria.',
+  title: 'S.O.J Social Media Marketplace',
+  description: 'Your trusted social media marketplace for boosting, logs, and digital services.',
   icons: {
     icon: [
       { url: '/favicon.png', sizes: '64x64', type: 'image/png' },
@@ -20,16 +20,16 @@ export const metadata: Metadata = {
     ],
   },
   openGraph: {
-    title: 'S.O.J VTU Hub | Instant Airtime, Data & Social Logs',
-    description: 'The most reliable platform for airtime, data, social logs, and virtual numbers in Nigeria.',
+    title: 'S.O.J Social Media Marketplace',
+    description: 'Your trusted social media marketplace for boosting, logs, and digital services.',
     url: 'https://virtulink.vercel.app',
-    siteName: 'S.O.J VTU',
+    siteName: 'S.O.J Social Media',
     images: [
       {
         url: '/og-image.png',
         width: 1200,
         height: 630,
-        alt: 'S.O.J VTU Logo',
+        alt: 'S.O.J Social Media Marketplace Logo',
       },
     ],
     locale: 'en_NG',
@@ -37,8 +37,8 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'S.O.J VTU Hub | Instant Airtime, Data & Social Logs',
-    description: 'The most reliable platform for airtime, data, social logs, and virtual numbers in Nigeria.',
+    title: 'S.O.J Social Media Marketplace',
+    description: 'Your trusted social media marketplace for boosting, logs, and digital services.',
     images: ['/og-image.png'],
   },
 };

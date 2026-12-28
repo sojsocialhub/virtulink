@@ -57,10 +57,10 @@ export default function Navbar() {
             />
             <div>
               <div className="text-lg font-black leading-none tracking-tight text-slate-950">
-                S.O.J <span className="text-green-600">VTU</span>
+                S.O.J <span className="text-green-600">Social Media</span>
               </div>
               <div className="mt-1 text-[9px] font-bold uppercase tracking-[0.18em] text-slate-400">
-                Digital Services
+                Marketplace
               </div>
             </div>
           </Link>
