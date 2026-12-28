@@ -50,9 +50,11 @@ export default function Navbar() {
         <div className="flex h-[70px] items-center justify-between">
           {/* Brand */}
           <Link href="/" className="group flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-green-600 shadow-lg shadow-green-600/20 transition group-hover:scale-105">
-              <Wallet className="h-5 w-5 text-white" />
-            </div>
+            <img
+              src="/logo-512.png"
+              alt="S.O.J VTU Logo"
+              className="h-11 w-11 rounded-xl object-contain shadow-md shadow-green-600/20 transition group-hover:scale-105"
+            />
             <div>
               <div className="text-lg font-black leading-none tracking-tight text-slate-950">
                 S.O.J <span className="text-green-600">VTU</span>
