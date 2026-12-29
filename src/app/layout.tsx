@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     siteName: 'S.O.J Social Media',
     images: [
       {
-        url: '/og-image.png',
+        url: 'https://virtulink.vercel.app/og-image.jpg',
         width: 1200,
         height: 630,
         alt: 'S.O.J Social Media Marketplace Logo',
@@ -39,7 +39,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'S.O.J Social Media Marketplace',
     description: 'Your trusted social media marketplace for boosting, logs, and digital services.',
-    images: ['/og-image.png'],
+    images: ['https://virtulink.vercel.app/og-image.jpg'],
   },
 };
 
