@@ -1,14 +1,25 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo, useCallback } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Loader2, Plus, Trash2, ShieldCheck } from 'lucide-react';
-import { doc } from 'firebase/firestore';
+import { ArrowLeft, Loader2, Search, ShieldCheck, Save } from 'lucide-react';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { useFirestore, useUser, useDoc, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+
+type CatalogItem = {
+  id: number;
+  title: string;
+  category: string;
+  cost: number;
+  fixedPrice: number | null;
+  defaultSelling: number;
+  stock: number;
+  outOfStock: boolean;
+};
 
 export default function No1VerifyPricingPage() {
   const db = useFirestore();
@@ -17,79 +28,150 @@ export default function No1VerifyPricingPage() {
   const userDocRef = useMemoFirebase(() => (db && user ? doc(db, 'users', user.uid) : null), [db, user]);
   const { data: userData, loading: loadingProfile } = useDoc(userDocRef);
   const isAdmin = userData?.role === 'admin';
+
   const [markup, setMarkup] = useState('30');
-  const [rows, setRows] = useState<{ id: string; price: string }[]>([]);
+  const [items, setItems] = useState<CatalogItem[]>([]);
+  const [prices, setPrices] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!user || !isAdmin) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const token = await user.getIdToken();
-        const res = await fetch('/api/no1verify/pricing', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-        const data = await res.json();
-        if (cancelled || !data.status) return;
-        setMarkup(String(data.settings.markupPercent));
-        setRows(Object.entries(data.settings.overrides || {}).map(([id, price]) => ({ id, price: String(price) })));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [user, isAdmin]);
-
-  const save = async () => {
-    if (!user) return;
-    const pct = Number(markup);
-    if (!Number.isFinite(pct) || pct < 0 || pct > 1000) {
-      toast({ variant: 'destructive', title: 'Invalid markup', description: 'Enter a number from 0 to 1000.' });
-      return;
-    }
-    const overrides: Record<string, number> = {};
-    for (const row of rows) {
-      const id = row.id.trim();
-      const price = Number(row.price);
-      if (!id && !row.price.trim()) continue;
-      if (!/^\d+$/.test(id) || !Number.isFinite(price) || price <= 0) {
-        toast({ variant: 'destructive', title: 'Check fixed prices', description: 'Each row needs a numeric product ID and a price above zero.' });
-        return;
-      }
-      overrides[id] = price;
-    }
-    setSaving(true);
-    try {
-      const token = await user.getIdToken();
-      const res = await fetch('/api/no1verify/pricing', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ markupPercent: pct, overrides }),
-      });
-      const data = await res.json();
-      if (!data.status) throw new Error(data.message || 'Save failed.');
-      toast({ title: 'Pricing saved', description: `Markup is now ${data.settings.markupPercent}%.` });
-    } catch (error: any) {
-      toast({ variant: 'destructive', title: 'Could not save', description: error?.message || 'Please try again.' });
-    } finally {
-      setSaving(false);
-    }
-  };
+  const [savingId, setSavingId] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [search, setSearch] = useState('');
+  const [savingMarkup, setSavingMarkup] = useState(false);
 
   const [pending, setPending] = useState<any[]>([]);
   const [busyId, setBusyId] = useState('');
+
+  const loadCatalog = useCallback(async (pageNum: number, q: string) => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/no1verify/admin-catalog?page=${pageNum}&q=${encodeURIComponent(q)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      const data = await res.json();
+      if (data.status) {
+        setItems(data.items || []);
+        setTotalPages(Math.max(1, Number(data.pagination?.total_pages || 1)));
+        const priceMap: Record<string, string> = {};
+        for (const item of data.items || []) {
+          priceMap[String(item.id)] = item.fixedPrice !== null ? String(item.fixedPrice) : '';
+        }
+        setPrices(priceMap);
+      }
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Catalog error', description: err?.message || 'Unable to load catalog.' });
+    } finally {
+      setLoading(false);
+    }
+  }, [user, toast]);
+
+  useEffect(() => {
+    if (!user || !isAdmin) return;
+    (async () => {
+      try {
+        const token = await user.getIdToken();
+        const res = await fetch('/api/no1verify/pricing', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        });
+        const data = await res.json();
+        if (data.status && data.settings) {
+          setMarkup(String(data.settings.markupPercent ?? 30));
+        }
+      } catch {}
+    })();
+    loadCatalog(1, '');
+  }, [user, isAdmin, loadCatalog]);
 
   const loadPending = async () => {
     if (!user) return;
     try {
       const token = await user.getIdToken();
-      const res = await fetch('/api/no1verify/admin-orders', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+      const res = await fetch('/api/no1verify/admin-orders', {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
       const data = await res.json();
       if (data.status) setPending(data.orders || []);
     } catch {}
   };
 
   useEffect(() => { if (user && isAdmin) loadPending(); }, [user, isAdmin]);
+
+  const saveMarkup = async () => {
+    if (!user) return;
+    const pct = Number(markup);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 1000) {
+      toast({ variant: 'destructive', title: 'Invalid markup', description: 'Enter 0 to 1000.' });
+      return;
+    }
+    setSavingMarkup(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/no1verify/pricing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ markupPercent: pct, overrides: await getCurrentNumericOverrides() }),
+      });
+      const data = await res.json();
+      if (!data.status) throw new Error(data.message || 'Save failed.');
+      toast({ title: 'Markup saved', description: `Default markup is now ${pct}%.` });
+      loadCatalog(page, search);
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Could not save', description: err?.message || 'Try again.' });
+    } finally {
+      setSavingMarkup(false);
+    }
+  };
+
+  const getCurrentNumericOverrides = async (): Promise<Record<string, number>> => {
+    if (!db) return {};
+    const snap = await getDoc(doc(db, 'no1verify_settings', 'pricing'));
+    const existing = snap.data()?.overrides || {};
+    const numeric: Record<string, number> = {};
+    for (const [key, val] of Object.entries(existing)) {
+      if (/^\d+$/.test(key)) numeric[key] = Number(val);
+    }
+    return numeric;
+  };
+
+  const saveProductPrice = async (item: CatalogItem) => {
+    if (!user || !db) return;
+    const raw = (prices[String(item.id)] || '').trim();
+    const priceNum = raw === '' ? null : Number(raw);
+    if (priceNum !== null && (!Number.isFinite(priceNum) || priceNum <= 0)) {
+      toast({ variant: 'destructive', title: 'Invalid price', description: 'Enter a positive number or leave blank to use markup.' });
+      return;
+    }
+    setSavingId(String(item.id));
+    try {
+      const token = await user.getIdToken();
+      const numericOverrides = await getCurrentNumericOverrides();
+      if (priceNum === null) {
+        delete numericOverrides[String(item.id)];
+      } else {
+        numericOverrides[String(item.id)] = priceNum;
+      }
+      const res = await fetch('/api/no1verify/pricing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ markupPercent: Number(markup), overrides: numericOverrides }),
+      });
+      const data = await res.json();
+      if (!data.status) throw new Error(data.message || 'Save failed.');
+      toast({ title: priceNum === null ? 'Reset to markup' : `Price saved: ₦${priceNum.toLocaleString()}` });
+      const newFixed = priceNum;
+      const newDefault = item.defaultSelling;
+      setItems((prev) => prev.map((it) => it.id === item.id ? { ...it, fixedPrice: newFixed, defaultSelling: newDefault } : it));
+    } catch (err: any) {
+      toast({ variant: 'destructive', title: 'Save failed', description: err?.message || 'Try again.' });
+    } finally {
+      setSavingId('');
+    }
+  };
 
   const act = async (orderId: string, action: 'resolve' | 'refund') => {
     if (!user) return;
@@ -128,39 +210,97 @@ export default function No1VerifyPricingPage() {
   }
 
   return (
-    <div className="container mx-auto max-w-3xl px-4 py-10">
+    <div className="container mx-auto max-w-4xl px-4 py-10">
       <Link href="/admin" className="mb-4 inline-flex items-center text-sm font-medium text-muted-foreground hover:text-primary">
         <ArrowLeft className="mr-1 h-4 w-4" />
         Back to Admin Hub
       </Link>
+
       <h1 className="text-3xl font-black text-primary">Verified Logs Pricing</h1>
-      <p className="mb-6 mt-1 text-muted-foreground">Set your markup on top of the No1Verify cost. Customers only see your selling price.</p>
+      <p className="mb-6 mt-1 text-muted-foreground">Set your price directly on each No1Verify product below. Customer prices update immediately.</p>
+
       <Card className="mb-6">
         <CardHeader><CardTitle>Default markup (%)</CardTitle></CardHeader>
-        <CardContent>
-          <Input type="number" min="0" max="1000" value={markup} onChange={(e) => setMarkup(e.target.value)} />
-          <p className="mt-2 text-xs text-muted-foreground">Applied to every product unless you set a fixed price below.</p>
-        </CardContent>
-      </Card>
-      <Card className="mb-6">
-        <CardHeader><CardTitle>Fixed prices (optional)</CardTitle></CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-xs text-muted-foreground">Use a product ID and a price in naira. A fixed price below the cost is raised to the cost.</p>
-          {rows.map((row, index) => (
-            <div key={index} className="flex gap-2">
-              <Input placeholder="Product ID" inputMode="numeric" value={row.id} onChange={(e) => setRows(rows.map((r, i) => i === index ? { ...r, id: e.target.value } : r))} />
-              <Input placeholder="Price (naira)" inputMode="numeric" value={row.price} onChange={(e) => setRows(rows.map((r, i) => i === index ? { ...r, price: e.target.value } : r))} />
-              <Button type="button" variant="ghost" size="icon" onClick={() => setRows(rows.filter((_, i) => i !== index))}>
-                <Trash2 className="h-4 w-4 text-destructive" />
-              </Button>
-            </div>
-          ))}
-          <Button type="button" variant="outline" onClick={() => setRows([...rows, { id: '', price: '' }])}>
-            <Plus className="mr-2 h-4 w-4" />
-            Add fixed price
+        <CardContent className="flex items-end gap-3">
+          <div className="flex-1">
+            <Input type="number" min="0" max="1000" value={markup} onChange={(e) => setMarkup(e.target.value)} />
+            <p className="mt-2 text-xs text-muted-foreground">Used only for products where you leave the fixed price blank.</p>
+          </div>
+          <Button onClick={saveMarkup} disabled={savingMarkup}>
+            {savingMarkup ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+            Save %
           </Button>
         </CardContent>
       </Card>
+
+      <Card className="mb-6">
+        <CardHeader>
+          <CardTitle>All No1Verify Products (ID + Name + Cost)</CardTitle>
+          <div className="mt-3 flex gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Search Facebook, TikTok, WhatsApp..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="pl-10"
+              />
+            </div>
+            <Button onClick={() => { setPage(1); loadCatalog(1, search); }}>Search</Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <div className="flex justify-center py-10"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>
+          ) : items.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">No products found.</p>
+          ) : (
+            <div className="space-y-3 max-h-[600px] overflow-y-auto pr-2">
+              {items.map((item) => {
+                const currentVal = prices[String(item.id)] ?? '';
+                const isSaving = savingId === String(item.id);
+                const finalPrice = item.fixedPrice !== null ? item.fixedPrice : item.defaultSelling;
+                return (
+                  <div key={item.id} className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-lg border p-3 bg-card">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-primary">ID: {item.id}</p>
+                      <p className="font-bold truncate">{item.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        Category: {item.category || '-'} · Cost: <b>₦{item.cost.toLocaleString()}</b> · Current customer price: <b>₦{finalPrice.toLocaleString()}</b>
+                        {item.outOfStock ? ' · Out of stock' : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="number"
+                        placeholder={`Markup: ₦${item.defaultSelling}`}
+                        value={currentVal}
+                        onChange={(e) => setPrices((prev) => ({ ...prev, [String(item.id)]: e.target.value }))}
+                        className="w-32"
+                      />
+                      <Button size="sm" disabled={isSaving} onClick={() => saveProductPrice(item)}>
+                        {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save'}
+                      </Button>
+                      {item.fixedPrice !== null && (
+                        <Button size="sm" variant="ghost" onClick={() => { setPrices((prev) => ({ ...prev, [String(item.id)]: '' })); }}>
+                          Clear
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="mt-4 flex items-center justify-between">
+            <Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={() => { const p = page - 1; setPage(p); loadCatalog(p, search); }}>Previous</Button>
+            <span className="text-sm text-muted-foreground">Page {page} of {totalPages}</span>
+            <Button variant="outline" size="sm" disabled={page >= totalPages || loading} onClick={() => { const p = page + 1; setPage(p); loadCatalog(p, search); }}>Next</Button>
+          </div>
+        </CardContent>
+      </Card>
+
       {pending.length > 0 && (
         <Card className="mb-6 border-amber-300">
           <CardHeader><CardTitle>Orders needing review ({pending.length})</CardTitle></CardHeader>
@@ -179,10 +319,6 @@ export default function No1VerifyPricingPage() {
           </CardContent>
         </Card>
       )}
-      <Button onClick={save} disabled={saving || loading} className="h-12 w-full font-black">
-        {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-        {saving ? 'Saving...' : 'Save pricing'}
-      </Button>
     </div>
   );
 }
