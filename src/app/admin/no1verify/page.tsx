@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Loader2, Search, ShieldCheck, Save } from 'lucide-react';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { useFirestore, useUser, useDoc, useMemoFirebase } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
@@ -36,9 +36,9 @@ export default function No1VerifyPricingPage() {
   const [savingId, setSavingId] = useState('');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [search, setSearch] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [activeSearch, setActiveSearch] = useState('');
   const [savingMarkup, setSavingMarkup] = useState(false);
-
   const [pending, setPending] = useState<any[]>([]);
   const [busyId, setBusyId] = useState('');
 
@@ -54,12 +54,14 @@ export default function No1VerifyPricingPage() {
       const data = await res.json();
       if (data.status) {
         setItems(data.items || []);
-        setTotalPages(Math.max(1, Number(data.pagination?.total_pages || 1)));
+        setTotalPages(Math.max(1, Number(data.pagination?.totalPages || 1)));
         const priceMap: Record<string, string> = {};
         for (const item of data.items || []) {
           priceMap[String(item.id)] = item.fixedPrice !== null ? String(item.fixedPrice) : '';
         }
         setPrices(priceMap);
+      } else {
+        toast({ variant: 'destructive', title: 'Catalog error', description: data.message || 'Unable to load catalog.' });
       }
     } catch (err: any) {
       toast({ variant: 'destructive', title: 'Catalog error', description: err?.message || 'Unable to load catalog.' });
@@ -101,6 +103,17 @@ export default function No1VerifyPricingPage() {
 
   useEffect(() => { if (user && isAdmin) loadPending(); }, [user, isAdmin]);
 
+  const getCurrentNumericOverrides = async (): Promise<Record<string, number>> => {
+    if (!db) return {};
+    const snap = await getDoc(doc(db, 'no1verify_settings', 'pricing'));
+    const existing = snap.data()?.overrides || {};
+    const numeric: Record<string, number> = {};
+    for (const [key, val] of Object.entries(existing)) {
+      if (/^\d+$/.test(key)) numeric[key] = Number(val);
+    }
+    return numeric;
+  };
+
   const saveMarkup = async () => {
     if (!user) return;
     const pct = Number(markup);
@@ -119,23 +132,12 @@ export default function No1VerifyPricingPage() {
       const data = await res.json();
       if (!data.status) throw new Error(data.message || 'Save failed.');
       toast({ title: 'Markup saved', description: `Default markup is now ${pct}%.` });
-      loadCatalog(page, search);
+      loadCatalog(page, activeSearch);
     } catch (err: any) {
       toast({ variant: 'destructive', title: 'Could not save', description: err?.message || 'Try again.' });
     } finally {
       setSavingMarkup(false);
     }
-  };
-
-  const getCurrentNumericOverrides = async (): Promise<Record<string, number>> => {
-    if (!db) return {};
-    const snap = await getDoc(doc(db, 'no1verify_settings', 'pricing'));
-    const existing = snap.data()?.overrides || {};
-    const numeric: Record<string, number> = {};
-    for (const [key, val] of Object.entries(existing)) {
-      if (/^\d+$/.test(key)) numeric[key] = Number(val);
-    }
-    return numeric;
   };
 
   const saveProductPrice = async (item: CatalogItem) => {
@@ -163,13 +165,33 @@ export default function No1VerifyPricingPage() {
       const data = await res.json();
       if (!data.status) throw new Error(data.message || 'Save failed.');
       toast({ title: priceNum === null ? 'Reset to markup' : `Price saved: ₦${priceNum.toLocaleString()}` });
-      const newFixed = priceNum;
-      const newDefault = item.defaultSelling;
-      setItems((prev) => prev.map((it) => it.id === item.id ? { ...it, fixedPrice: newFixed, defaultSelling: newDefault } : it));
+      setItems((prev) => prev.map((it) => it.id === item.id ? { ...it, fixedPrice: priceNum } : it));
     } catch (err: any) {
       toast({ variant: 'destructive', title: 'Save failed', description: err?.message || 'Try again.' });
     } finally {
       setSavingId('');
+    }
+  };
+
+  const runSearch = () => {
+    setPage(1);
+    setActiveSearch(searchInput);
+    loadCatalog(1, searchInput);
+  };
+
+  const goPrev = () => {
+    if (page > 1 && !loading) {
+      const p = page - 1;
+      setPage(p);
+      loadCatalog(p, activeSearch);
+    }
+  };
+
+  const goNext = () => {
+    if (page < totalPages && !loading) {
+      const p = page + 1;
+      setPage(p);
+      loadCatalog(p, activeSearch);
     }
   };
 
@@ -241,12 +263,13 @@ export default function No1VerifyPricingPage() {
               <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Search Facebook, TikTok, WhatsApp..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') runSearch(); }}
                 className="pl-10"
               />
             </div>
-            <Button onClick={() => { setPage(1); loadCatalog(1, search); }}>Search</Button>
+            <Button onClick={runSearch}>Search</Button>
           </div>
         </CardHeader>
         <CardContent>
@@ -282,7 +305,7 @@ export default function No1VerifyPricingPage() {
                         {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save'}
                       </Button>
                       {item.fixedPrice !== null && (
-                        <Button size="sm" variant="ghost" onClick={() => { setPrices((prev) => ({ ...prev, [String(item.id)]: '' })); }}>
+                        <Button size="sm" variant="ghost" onClick={() => setPrices((prev) => ({ ...prev, [String(item.id)]: '' }))}>
                           Clear
                         </Button>
                       )}
@@ -294,9 +317,9 @@ export default function No1VerifyPricingPage() {
           )}
 
           <div className="mt-4 flex items-center justify-between">
-            <Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={() => { const p = page - 1; setPage(p); loadCatalog(p, search); }}>Previous</Button>
+            <Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={goPrev}>Previous</Button>
             <span className="text-sm text-muted-foreground">Page {page} of {totalPages}</span>
-            <Button variant="outline" size="sm" disabled={page >= totalPages || loading} onClick={() => { const p = page + 1; setPage(p); loadCatalog(p, search); }}>Next</Button>
+            <Button variant="outline" size="sm" disabled={page >= totalPages || loading} onClick={goNext}>Next</Button>
           </div>
         </CardContent>
       </Card>

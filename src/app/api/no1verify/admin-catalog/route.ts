@@ -20,9 +20,10 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const page = Math.max(parseInt(searchParams.get('page') || '1', 10) || 1, 1);
+    const limit = 20;
     const q = (searchParams.get('q') || '').slice(0, 80);
 
-    const result = await no1verifyProducts({ page, limit: 20, q });
+    const result = await no1verifyProducts({ page, limit, q });
     const pricingSnap = await db.collection('no1verify_settings').doc('pricing').get();
     const overrides: Record<string, number> = pricingSnap.data()?.overrides || {};
     const markupPercent = Number(pricingSnap.data()?.markupPercent ?? 30);
@@ -45,7 +46,25 @@ export async function GET(request: Request) {
         };
       });
 
-    return NextResponse.json({ status: true, items, pagination: result.pagination });
+    const pag: any = result.pagination || {};
+    let totalPages = 1;
+    if (Number.isFinite(Number(pag.total_pages))) totalPages = Number(pag.total_pages);
+    else if (Number.isFinite(Number(pag.totalPages))) totalPages = Number(pag.totalPages);
+    else if (Number.isFinite(Number(pag.last_page))) totalPages = Number(pag.last_page);
+    else if (Number.isFinite(Number(pag.lastPage))) totalPages = Number(pag.lastPage);
+    else if (Number.isFinite(Number(pag.total)) && Number(pag.total) > 0) {
+      totalPages = Math.ceil(Number(pag.total) / limit);
+    } else if (Number.isFinite(Number(pag.total_items)) && Number(pag.total_items) > 0) {
+      totalPages = Math.ceil(Number(pag.total_items) / limit);
+    } else if (items.length === limit) {
+      totalPages = page + 1;
+    }
+
+    return NextResponse.json({
+      status: true,
+      items,
+      pagination: { page, limit, totalPages, raw: pag },
+    });
   } catch (error: any) {
     console.error('Admin catalog error:', error);
     return NextResponse.json({ status: false, message: error?.message || 'Unable to load catalog' }, { status: 500 });
